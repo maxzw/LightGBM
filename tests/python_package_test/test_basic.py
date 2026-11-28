@@ -962,6 +962,23 @@ def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, c
     np.testing.assert_equal(codes, data[:, 0])
 
 
+@pytest.mark.parametrize(
+    ("num_categories", "is_pandas", "expected_dtype"),
+    [
+        (1, False, lgb.basic.nw.Int8),
+        (128, False, lgb.basic.nw.Int8),
+        (129, False, lgb.basic.nw.Int16),
+        (32_768, False, lgb.basic.nw.Int16),
+        (32_769, False, lgb.basic.nw.Int32),
+        (1, True, lgb.basic.nw.Float32),
+        (2**24, True, lgb.basic.nw.Float32),
+        (2**24 + 1, True, lgb.basic.nw.Float64),
+    ],
+)
+def test_categorical_code_dtype(num_categories, is_pandas, expected_dtype):
+    assert lgb.basic._categorical_code_dtype(num_categories, is_pandas=is_pandas) == expected_dtype
+
+
 def test_pandas_categorical_json_serialization_works(rng):
     # Some 'numpy' types aren't JSON-serializable by default, this checks
     # that having them in pandas_categorical doesn't cause issues for JSON
