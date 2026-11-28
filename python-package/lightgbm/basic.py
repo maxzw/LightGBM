@@ -827,6 +827,15 @@ def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
     return False
 
 
+def _categorical_code_dtype(num_categories: int) -> Any:
+    """Smallest signed integer type that holds codes 0..num_categories-1 and -1."""
+    if num_categories <= np.iinfo(np.int8).max + 1:
+        return nw.Int8
+    if num_categories <= np.iinfo(np.int16).max + 1:
+        return nw.Int16
+    return nw.Int32
+
+
 def _data_from_narwhals(
     data: nwt.IntoDataFrame,
     feature_name: _LGBM_FeatureNameConfiguration,
@@ -856,10 +865,21 @@ def _data_from_narwhals(
         if len(cat_cols) != len(pandas_categorical):
             raise ValueError("train and valid dataset categorical_feature do not match.")
     if cat_cols:  # cat_cols is list
-        data = data.with_columns(
-            nw.col(col).replace_strict({cat: i for i, cat in enumerate(categories)}, default=None).alias(col)
-            for col, categories in zip(cat_cols, pandas_categorical, strict=True)
-        )
+        exprs = []
+        for col, categories in zip(cat_cols, pandas_categorical, strict=True):
+            codes = {cat: i for i, cat in enumerate(categories)}
+            if col in cat_cols_not_ordered:
+                # -1 is treated as missing for categorical features
+                dtype, default = _categorical_code_dtype(len(categories)), -1
+            elif data.implementation.is_pandas():
+                # ordered categoricals are numeric, so missing must stay missing; numpy ints can't hold NaN
+                dtype, default = nw.Float32, None
+            else:
+                dtype, default = _categorical_code_dtype(len(categories)), None
+            # the extra cast is needed for pyarrow input: https://github.com/narwhals-dev/narwhals/issues/4219
+            expr = nw.col(col).replace_strict(codes, default=default, return_dtype=dtype).cast(dtype)
+            exprs.append(expr.alias(col))
+        data = data.with_columns(*exprs)
 
     # use cat cols from DataFrame
     if categorical_feature == "auto":
