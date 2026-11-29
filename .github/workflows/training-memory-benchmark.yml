@@ -1,0 +1,61 @@
+name: training memory benchmark
+
+on:
+  push:
+    branches: [bench/combined-training-memory]
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: rows per frame
+        default: "2000000"
+      repeats:
+        description: runs per path and scenario
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: pandas input
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.11"
+      - name: build lightgbm
+        run: |
+          pip install --upgrade pip build
+          sh build-python.sh install
+      - name: install dependencies
+        shell: bash
+        run: |
+          # build-python.sh installs lightgbm without its dependencies
+          pip install pandas narwhals scipy pyarrow psutil
+          pip list | grep -iE "^(lightgbm|narwhals|numpy|pandas|pyarrow) "
+          python -c "import lightgbm, pandas, pyarrow, psutil"
+      - name: run benchmark
+        shell: bash
+        env:
+          ROWS: ${{ inputs.rows || '2000000' }}
+          REPEATS: ${{ inputs.repeats || '5' }}
+        run: |
+          python .vscode/training_memory_benchmark.py --rows "${ROWS}" --repeats "${REPEATS}" --csv results.csv \
+            | tee table.txt
+          {
+            echo "### pandas input"
+            echo '```'
+            cat table.txt
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: results
+          path: |
+            results.csv
+            table.txt
