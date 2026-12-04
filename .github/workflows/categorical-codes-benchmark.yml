@@ -1,0 +1,84 @@
+name: categorical codes benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: rows per frame
+        default: "2000000"
+      repeats:
+        description: runs per variant (main, pr) and scenario
+        default: "15"
+      threads:
+        description: LightGBM num_threads
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: ${{ matrix.input }} input
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [pandas, polars, pyarrow]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          ref: main
+          path: main-src
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.11"
+      - name: build lightgbm from main and from this branch
+        shell: bash
+        env:
+          DEPS: pandas polars narwhals scipy pyarrow psutil
+        run: |
+          # each variant gets its own environment; build-python.sh installs lightgbm without its dependencies
+          for variant in main pr; do
+            python -m venv "${RUNNER_TEMP}/venv-${variant}"
+            # shellcheck disable=SC1090
+            source "${RUNNER_TEMP}/venv-${variant}/bin/activate"
+            pip install --upgrade pip build
+            src=.
+            if [ "${variant}" = main ]; then src=main-src; fi
+            (cd "${src}" && sh build-python.sh install)
+            # shellcheck disable=SC2086
+            pip install ${DEPS}
+            pip list | grep -iE "^(lightgbm|narwhals|numpy|pandas|polars|pyarrow) "
+            deactivate
+          done
+      - name: run benchmark
+        shell: bash
+        env:
+          ROWS: ${{ inputs.rows || '2000000' }}
+          REPEATS: ${{ inputs.repeats || '15' }}
+          THREADS: ${{ inputs.threads || '2' }}
+          INPUT: ${{ matrix.input }}
+        run: |
+          "${RUNNER_TEMP}/venv-pr/bin/python" .vscode/categorical_codes_benchmark.py \
+            --python-main "${RUNNER_TEMP}/venv-main/bin/python" --python-pr "${RUNNER_TEMP}/venv-pr/bin/python" \
+            --rows "${ROWS}" --repeats "${REPEATS}" --threads "${THREADS}" --input "${INPUT}" --csv results.csv \
+            | tee table.txt
+          {
+            echo "### ${INPUT} input: main vs pr"
+            echo '```'
+            cat table.txt
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.input }}
+          path: |
+            results.csv
+            table.txt
