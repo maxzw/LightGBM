@@ -1,4 +1,4 @@
-name: combined benchmark (latest release vs this branch)
+name: combined benchmark (#7343 baseline vs this branch)
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
         description: rows per frame
         default: "2000000"
       repeats:
-        description: runs per variant (release, pr) and scenario
+        description: runs per variant (base, pr) and scenario
         default: "15"
       threads:
         description: LightGBM num_threads
@@ -31,25 +31,30 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      # baseline: #7343, the commit that added categorical support for Polars/Arrow (after the v4.7.0 release)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+          ref: dd1dcd95538cbfe0f5221ededb58699a82ee2f68
+          path: base-src
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
-      - name: install the latest lightgbm release and build this branch
+      - name: build lightgbm from the baseline commit and from this branch
         shell: bash
         env:
           DEPS: pandas polars narwhals scipy pyarrow psutil
         run: |
           # each variant gets its own environment; build-python.sh installs lightgbm without its dependencies
-          for variant in release pr; do
+          for variant in base pr; do
             python -m venv "${RUNNER_TEMP}/venv-${variant}"
             # shellcheck disable=SC1090
             source "${RUNNER_TEMP}/venv-${variant}/bin/activate"
             pip install --upgrade pip build
-            if [ "${variant}" = release ]; then
-              pip install --no-deps lightgbm
-            else
-              sh build-python.sh install
-            fi
+            src=.
+            if [ "${variant}" = base ]; then src=base-src; fi
+            (cd "${src}" && sh build-python.sh install)
             # shellcheck disable=SC2086
             pip install ${DEPS}
             pip list | grep -iE "^(lightgbm|narwhals|numpy|pandas|polars|pyarrow) "
@@ -64,11 +69,11 @@ jobs:
           INPUT: ${{ matrix.input }}
         run: |
           "${RUNNER_TEMP}/venv-pr/bin/python" .vscode/combined_benchmark.py \
-            --python-release "${RUNNER_TEMP}/venv-release/bin/python" --python-pr "${RUNNER_TEMP}/venv-pr/bin/python" \
+            --python-base "${RUNNER_TEMP}/venv-base/bin/python" --python-pr "${RUNNER_TEMP}/venv-pr/bin/python" \
             --rows "${ROWS}" --repeats "${REPEATS}" --threads "${THREADS}" --input "${INPUT}" --csv results.csv \
             | tee table.txt
           {
-            echo "### ${INPUT} input: latest release vs pr"
+            echo "### ${INPUT} input: base vs pr"
             echo '```'
             cat table.txt
             echo '```'

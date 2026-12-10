@@ -1,7 +1,7 @@
 # ruff: noqa: D103, PLC0415, PLR0402, T201
 """Benchmark the integer codes LightGBM uses for categorical columns of pandas / polars / pyarrow input.
 
-Compares the latest LightGBM release (float64 categorical codes, pandas always via ``to_numpy()``) with LightGBM built
+Compares LightGBM built from the baseline commit (#7343: float64 categorical codes, pandas always via ``to_numpy()``) with LightGBM built
 from this branch (small integer codes, pandas routed through Arrow when ``to_numpy()`` would copy).
 Each variant is installed in its own Python environment.
 
@@ -24,7 +24,7 @@ import statistics
 import subprocess
 import sys
 
-PATHS = ["release", "pr"]
+PATHS = ["base", "pr"]
 
 # name: (float64 cols, int64 cols, unordered categorical cols, ordered categorical cols, categories per column)
 # f = float64, i = int64, c = unordered categorical, o = ordered categorical, k = number of categories (if not 50)
@@ -149,7 +149,7 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--input", choices=["pandas", "polars", "pyarrow"], default="polars")
     parser.add_argument("--csv", help="also write raw runs to this CSV file")
-    parser.add_argument("--python-release", default=sys.executable, help="Python with the latest LightGBM release from PyPI")
+    parser.add_argument("--python-base", default=sys.executable, help="Python with LightGBM built from the baseline commit")
     parser.add_argument("--python-pr", default=sys.executable, help="Python with LightGBM built from this branch")
     parser.add_argument("--child", nargs=2, metavar=("PATH", "SCENARIO"), help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -164,7 +164,7 @@ def main() -> None:
     env = {**os.environ, "_RJEM_MALLOC_CONF": "dirty_decay_ms:0,muzzy_decay_ms:0"}
     runs = []
     for i, (path, scenario) in enumerate(jobs, 1):
-        python = {"release": args.python_release, "pr": args.python_pr}[path]
+        python = {"base": args.python_base, "pr": args.python_pr}[path]
         cmd = [python, "-I", __file__, "--child", path, scenario]
         cmd += ["--rows", str(args.rows), "--threads", str(args.threads), "--input", args.input]
         out = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env)
@@ -204,7 +204,7 @@ def main() -> None:
 
     different = [s for s in SCENARIOS if len({r["model_hash"] for r in runs if r["scenario"] == s}) != 1]
     if different:
-        sys.exit(f"release and pr trained different models for: {', '.join(different)}")
+        sys.exit(f"base and pr trained different models for: {', '.join(different)}")
 
 
 if __name__ == "__main__":
