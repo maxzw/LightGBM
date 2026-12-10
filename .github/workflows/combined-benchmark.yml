@@ -1,6 +1,8 @@
 name: combined benchmark (latest release vs this branch)
 
 on:
+  push:
+    branches: [bench/release-vs-combined]
   workflow_dispatch:
     inputs:
       rows:
